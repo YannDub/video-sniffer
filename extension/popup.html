@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <title>Video Sniffer</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <div class="page">
+      <div id="page-title" class="page-title">…</div>
+      <div id="page-host" class="muted small"></div>
+    </div>
+    <button id="settings-toggle" class="icon-btn" title="Paramètres">⚙</button>
+  </header>
+
+  <div id="backend-status" class="status-line"><span class="dot"></span><span class="text">Connexion au backend…</span></div>
+
+  <section id="settings" class="card hidden">
+    <label>URL du backend
+      <input id="backend-url" type="text" spellcheck="false">
+    </label>
+    <div class="row">
+      <button id="settings-save" class="btn small">Enregistrer</button>
+      <button id="open-folder" class="btn small ghost">Ouvrir le dossier de sortie</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-title">
+      <span>Flux détectés</span>
+      <button id="refresh" class="link-btn" title="Relancer l'analyse">↻ Actualiser</button>
+    </div>
+    <div id="streams-empty" class="muted small hidden">
+      Aucune vidéo détectée (m3u8 ou MP4). Lancez la lecture de la vidéo puis rouvrez cette fenêtre.
+    </div>
+    <select id="stream-select" class="hidden"></select>
+    <details class="manual">
+      <summary class="small muted">Saisir une URL (m3u8 ou MP4) manuellement</summary>
+      <div class="row">
+        <input id="manual-url" type="text" placeholder="https://…/master.m3u8 ou https://…/video.mp4" spellcheck="false">
+        <button id="manual-analyze" class="btn small">Analyser</button>
+      </div>
+    </details>
+  </section>
+
+  <section id="video" class="card hidden">
+    <div class="card-title"><span>Vidéo</span></div>
+    <div id="alerts"></div>
+    <dl id="info" class="info"></dl>
+
+    <label>Qualité
+      <select id="quality"></select>
+    </label>
+    <label>Langue / piste audio
+      <select id="audio"></select>
+    </label>
+    <label id="subtitles-label">Sous-titres
+      <select id="subtitles"></select>
+    </label>
+    <div class="row">
+      <label class="grow">Nom du fichier
+        <input id="filename" type="text" spellcheck="false">
+      </label>
+      <label>Format
+        <select id="container">
+          <option value="mp4">MP4</option>
+          <option value="mkv">MKV</option>
+        </select>
+      </label>
+    </div>
+    <button id="download" class="btn primary block">Télécharger</button>
+  </section>
+
+  <div id="analyze-loading" class="muted small center hidden">Analyse des flux…</div>
+  <div id="error" class="error hidden"></div>
+
+  <section class="card">
+    <div class="card-title"><span>Téléchargements</span></div>
+    <div id="downloads"><div class="muted small">Aucun téléchargement.</div></div>
+  </section>
+
+  <script src="popup.js"></script>
+</body>
+</html>

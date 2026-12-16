@@ -1,0 +1,26 @@
+server:
+  # Écoute uniquement en local : le backend télécharge des URL arbitraires et écrit sur le disque.
+  address: 127.0.0.1
+  port: 8765
+
+spring:
+  application:
+    name: video-sniffer
+
+app:
+  # Dossier où sont déposées les vidéos finales
+  output-dir: ${user.home}/Downloads/VideoSniffer
+  # Chemin vers l'exécutable ffmpeg (ou simplement "ffmpeg" s'il est dans le PATH)
+  ffmpeg-path: ffmpeg
+  # Nombre de segments téléchargés en parallèle pour une vidéo
+  parallel-segments: 8
+  # Nombre de téléchargements traités simultanément
+  max-concurrent-jobs: 2
+  # Tentatives par requête HTTP (erreurs réseau, 5xx, 429)
+  retries: 4
+  http-timeout: 30s
+  default-user-agent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36"
+
+logging:
+  level:
+    com.videosniffer: INFO
