@@ -10,7 +10,7 @@ Télécharge les vidéos HLS (`.m3u8`) de la page en cours :
 ## Prérequis
 
 - Java 21 ou plus récent (le JDK 25 d'IntelliJ convient : `%USERPROFILE%\.jdks\openjdk-25.0.2`)
-- Maven (celui fourni avec IntelliJ fonctionne, ou ouvrez simplement `backend/` dans IntelliJ)
+- Maven n'est pas nécessaire : le projet fournit le Maven Wrapper (`backend/mvnw`, `backend/mvnw.cmd`)
 - ffmpeg dans le `PATH` :
 
 ```bash
@@ -19,6 +19,13 @@ winget install Gyan.FFmpeg
 
   Sinon, renseignez le chemin complet dans `backend/src/main/resources/application.yml` (`app.ffmpeg-path`).
 
+## Installer depuis une release
+
+1. Télécharger `video-sniffer-X.Y.Z.zip` depuis la page [Releases](https://github.com/YannDub/video-sniffer/releases) et le décompresser.
+2. Installer Java 21+ et ffmpeg (voir Prérequis).
+3. Lancer `start.bat` (Windows) ou `./start.sh` (Linux/macOS). Les options Spring Boot passent en argument, ex. `start.bat --app.ffmpeg-path=C:\ffmpeg\bin\ffmpeg.exe`.
+4. Charger le dossier `extension/` du zip dans Chrome (voir « Installer l'extension »).
+
 ## Lancer le backend
 
 Depuis IntelliJ : ouvrir `backend/pom.xml` puis lancer `VideoSnifferApplication`.
@@ -26,10 +33,10 @@ Depuis IntelliJ : ouvrir `backend/pom.xml` puis lancer `VideoSnifferApplication`
 En ligne de commande :
 
 ```bash
-cd backend && mvn spring-boot:run
+cd backend && ./mvnw spring-boot:run
 ```
 
-ou après `mvn package` :
+(`mvnw` / `mvnw.cmd` est le Maven Wrapper : il télécharge Maven si besoin.) Ou après `./mvnw package` :
 
 ```bash
 java -jar backend/target/video-sniffer-backend-0.1.0.jar
@@ -38,6 +45,24 @@ java -jar backend/target/video-sniffer-backend-0.1.0.jar
 Le backend écoute sur `http://127.0.0.1:8765` (local uniquement). Les vidéos sont déposées dans `~/Downloads/VideoSniffer`.
 
 Réglages (`application.yml`) : `output-dir`, `ffmpeg-path`, `parallel-segments` (segments en parallèle, 8 par défaut), `max-concurrent-jobs`, `retries`, `http-timeout`.
+
+## Packager et publier une version
+
+`./mvnw package` (dans `backend/`) produit dans `backend/target/` :
+
+- `video-sniffer-X.Y.Z.zip` : `video-sniffer.jar`, `start.bat`, `start.sh`, `README.md` et le dossier `extension/` ;
+- `video-sniffer-extension-X.Y.Z.zip` : l'extension seule, `manifest.json` à la racine (format du Chrome Web Store).
+
+Le workflow GitHub Actions `.github/workflows/build.yml` compile et teste à chaque push et pull request, et conserve les zips en artefacts. Pour publier une release :
+
+1. Mettre la même version dans `backend/pom.xml` et `extension/manifest.json` (le build échoue sinon).
+2. Committer, puis créer et pousser le tag correspondant :
+
+```bash
+git tag v0.1.0 && git push origin v0.1.0
+```
+
+Le workflow crée alors la release GitHub avec les deux zips en pièces jointes.
 
 ## Installer l'extension
 
