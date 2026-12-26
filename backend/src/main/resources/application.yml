@@ -16,8 +16,11 @@ app:
   parallel-segments: 8
   # Nombre de téléchargements traités simultanément
   max-concurrent-jobs: 2
-  # Tentatives par requête HTTP (erreurs réseau, 5xx, 429)
+  # Tentatives par requête HTTP (erreurs réseau, 5xx)
   retries: 4
+  # Pauses accordées quand le serveur répond 429 (trop de requêtes) : on attend son Retry-After, sinon
+  # 2 s, 4 s, 8 s... jusqu'à 60 s, et on réduit le nombre de requêtes simultanées vers ce serveur
+  rate-limit-retries: 10
   http-timeout: 30s
   default-user-agent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36"
 

@@ -4,6 +4,7 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import com.videosniffer.config.AppProperties;
 import com.videosniffer.http.HttpFetcher;
+import com.videosniffer.http.HttpStatusException;
 import com.videosniffer.http.MediaProbe;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -23,6 +24,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** Télécharge un faux MP4 servi par un petit serveur HTTP local qui gère (ou non) les requêtes Range. */
 class DirectDownloaderTest {
@@ -36,6 +38,8 @@ class DirectDownloaderTest {
     private byte[] file;
     private final AtomicInteger rangedRequests = new AtomicInteger();
     private final AtomicInteger failuresToInject = new AtomicInteger();
+    private final AtomicInteger rateLimitsToInject = new AtomicInteger();
+    private volatile String retryAfter = "0";
     private volatile boolean rangeSupported = true;
     private DirectDownloader downloader;
     private HttpFetcher http;
@@ -51,7 +55,7 @@ class DirectDownloaderTest {
         server.createContext("/movies/film.mp4", this::serve);
         server.start();
 
-        AppProperties props = new AppProperties(tmp, "ffmpeg", 4, 1, 3, Duration.ofSeconds(10), "test");
+        AppProperties props = new AppProperties(tmp, "ffmpeg", 4, 1, 3, 10, Duration.ofSeconds(10), "test");
         http = new HttpFetcher(props);
         downloader = new DirectDownloader(http, props);
     }
@@ -64,6 +68,12 @@ class DirectDownloaderTest {
     private void serve(HttpExchange ex) throws IOException {
         if (!"https://site.example/".equals(ex.getRequestHeaders().getFirst("Referer"))) {
             ex.sendResponseHeaders(403, -1);
+            ex.close();
+            return;
+        }
+        if (ex.getRequestHeaders().getFirst("Range") != null && rateLimitsToInject.getAndDecrement() > 0) {
+            if (retryAfter != null) ex.getResponseHeaders().set("Retry-After", retryAfter);
+            ex.sendResponseHeaders(429, -1);
             ex.close();
             return;
         }
@@ -135,6 +145,30 @@ class DirectDownloaderTest {
 
         assertThat(Files.readAllBytes(target)).isEqualTo(file);
         assertThat(job.toStatus().totalSegments()).isEqualTo(1);
+    }
+
+    @Test
+    void waitsAndRetriesWhenServerReturns429() throws Exception {
+        // Plus de 429 que l'ancien budget de 3 essais : chaque 429 doit donner lieu à une pause, pas à un échec.
+        MediaProbe probe = http.probe(url(), HEADERS);
+        rateLimitsToInject.set(6);
+        DownloadJob job = new DownloadJob("3", request());
+        Path target = tmp.resolve("out3.mp4");
+
+        downloader.download(job, probe, HEADERS, target);
+
+        assertThat(Files.readAllBytes(target)).isEqualTo(file);
+        assertThat(rateLimitsToInject.get()).isNegative();
+    }
+
+    @Test
+    void failsWithExplicitMessageWhenRateLimitPersists() {
+        rateLimitsToInject.set(Integer.MAX_VALUE);
+
+        assertThatThrownBy(() -> http.probe(url(), HEADERS))
+                .isInstanceOf(HttpStatusException.class)
+                .hasMessageContaining("HTTP 429")
+                .hasMessageContaining("parallel-segments");
     }
 
     private DownloadRequest request() {

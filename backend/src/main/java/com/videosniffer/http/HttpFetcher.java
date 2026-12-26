@@ -2,6 +2,8 @@ package com.videosniffer.http;
 
 import com.videosniffer.config.AppProperties;
 import com.videosniffer.hls.Hls.ByteRange;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
@@ -18,6 +20,7 @@ import java.time.Duration;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.LongConsumer;
 
 /**
@@ -30,12 +33,17 @@ public class HttpFetcher {
     private static final Set<String> FORWARDED_HEADERS =
             Set.of("referer", "origin", "user-agent", "cookie", "authorization", "accept-language");
     private static final int PROBE_BYTES = 64;
+    private static final Duration MAX_RATE_LIMIT_PAUSE = Duration.ofMinutes(5);
+    private static final Duration MAX_BACKOFF = Duration.ofSeconds(60);
+    private static final Logger log = LoggerFactory.getLogger(HttpFetcher.class);
 
     private final HttpClient client;
     private final AppProperties props;
+    private final HostThrottle throttle;
 
     public HttpFetcher(AppProperties props) {
         this.props = props;
+        this.throttle = new HostThrottle(props.parallelSegments());
         this.client = HttpClient.newBuilder()
                 .followRedirects(HttpClient.Redirect.NORMAL)
                 .connectTimeout(Duration.ofSeconds(15))
@@ -47,7 +55,7 @@ public class HttpFetcher {
     }
 
     public byte[] getBytes(String url, Map<String, String> headers, ByteRange range) throws IOException {
-        return withRetries(() -> doGet(url, headers, range), () -> { });
+        return withRetries(url, () -> doGet(url, headers, range), () -> { });
     }
 
     private byte[] doGet(String url, Map<String, String> headers, ByteRange range) throws IOException {
@@ -57,7 +65,7 @@ public class HttpFetcher {
         }
         HttpResponse<byte[]> response = send(builder, HttpResponse.BodyHandlers.ofByteArray());
         if (response.statusCode() >= 400) {
-            throw new HttpStatusException(response.statusCode(), url);
+            throw HttpStatusException.of(response, url);
         }
         return response.body();
     }
@@ -67,7 +75,7 @@ public class HttpFetcher {
      * prise en charge des requêtes partielles, sans télécharger un fichier qui peut faire plusieurs Go.
      */
     public MediaProbe probe(String url, Map<String, String> headers) throws IOException {
-        return withRetries(() -> doProbe(url, headers), () -> { });
+        return withRetries(url, () -> doProbe(url, headers), () -> { });
     }
 
     private MediaProbe doProbe(String url, Map<String, String> headers) throws IOException {
@@ -75,7 +83,7 @@ public class HttpFetcher {
         HttpResponse<InputStream> response = send(builder, HttpResponse.BodyHandlers.ofInputStream());
         try (InputStream in = response.body()) {
             if (response.statusCode() >= 400) {
-                throw new HttpStatusException(response.statusCode(), url);
+                throw HttpStatusException.of(response, url);
             }
             // Le serveur peut ignorer le Range (200 + fichier complet) : on ne lit que le début puis on ferme.
             byte[] head = in.readNBytes(PROBE_BYTES);
@@ -99,7 +107,7 @@ public class HttpFetcher {
     public long downloadRange(String url, Map<String, String> headers, long start, Long end, FileChannel target,
                               LongConsumer onBytes) throws IOException {
         long[] written = {0};
-        return withRetries(() -> {
+        return withRetries(url, () -> {
             written[0] = 0;
             return doDownloadRange(url, headers, start, end, target, n -> {
                 written[0] += n;
@@ -116,7 +124,7 @@ public class HttpFetcher {
         HttpResponse<InputStream> response = send(builder, HttpResponse.BodyHandlers.ofInputStream());
         try (InputStream in = response.body()) {
             int status = response.statusCode();
-            if (status >= 400) throw new HttpStatusException(status, url);
+            if (status >= 400) throw HttpStatusException.of(response, url);
             if (ranged && status != 206) {
                 throw new IOException("Le serveur a ignoré la requête partielle (HTTP " + status + ") : " + url);
             }
@@ -143,12 +151,30 @@ public class HttpFetcher {
         T call() throws IOException;
     }
 
-    /** Réessaie sur erreur réseau, 5xx, 429 et 408 ; {@code onFailedAttempt} est appelé avant chaque nouvel essai. */
-    private <T> T withRetries(IoCall<T> call, Runnable onFailedAttempt) throws IOException {
-        IOException last = null;
-        for (int attempt = 1; attempt <= props.retries(); attempt++) {
+    /**
+     * Réessaie sur erreur réseau, 5xx, 429 et 408 ; {@code onFailedAttempt} est appelé avant chaque nouvel essai.
+     * <p>
+     * Les 429 (et 503 avec {@code Retry-After}) ont leur propre budget ({@code app.rate-limit-retries}) : l'hôte est
+     * mis en pause pour tous les workers pendant le {@code Retry-After} demandé, ou à défaut un backoff exponentiel
+     * (2 s, 4 s, 8 s… jusqu'à 60 s), et sa concurrence est réduite (voir {@link HostThrottle}).
+     */
+    private <T> T withRetries(String url, IoCall<T> call, Runnable onFailedAttempt) throws IOException {
+        String host = hostOf(url);
+        int failures = 0;
+        int rateLimits = 0;
+        while (true) {
             try {
-                return call.call();
+                throttle.acquire(host);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new InterruptedIOException("Téléchargement interrompu");
+            }
+            IOException last;
+            boolean success = false;
+            try {
+                T result = call.call();
+                success = true;
+                return result;
             } catch (HttpStatusException e) {
                 if (!e.isRetryable()) throw e;
                 last = e;
@@ -156,16 +182,47 @@ public class HttpFetcher {
                 throw e;
             } catch (IOException e) {
                 last = e;
+            } finally {
+                throttle.release(host, success);
             }
+
             onFailedAttempt.run();
-            try {
-                Thread.sleep(500L * attempt);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new InterruptedIOException("Téléchargement interrompu");
+            if (last instanceof HttpStatusException status && status.isRateLimited()) {
+                if (++rateLimits > props.rateLimitRetries()) throw last;
+                int attempt = rateLimits;
+                Duration pause = status.retryAfter()
+                        .map(d -> d.compareTo(MAX_RATE_LIMIT_PAUSE) > 0 ? MAX_RATE_LIMIT_PAUSE : d)
+                        .orElseGet(() -> backoff(attempt));
+                throttle.rateLimited(host, pause);
+                log.warn("HTTP {} de {} : pause de {} s (essai {}/{}), {} requête(s) simultanée(s) max",
+                        status.status(), host, pause.toSeconds(), rateLimits, props.rateLimitRetries(),
+                        throttle.limit(host));
+                // pas de sleep ici : le prochain acquire() attend la fin de la pause commune
+            } else {
+                if (++failures >= props.retries()) throw last;
+                try {
+                    Thread.sleep(500L * failures);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new InterruptedIOException("Téléchargement interrompu");
+                }
             }
         }
-        throw last;
+    }
+
+    /** 2 s, 4 s, 8 s… plafonné à 60 s, plus jusqu'à 1 s d'aléa pour que les workers ne repartent pas ensemble. */
+    static Duration backoff(int attempt) {
+        long seconds = Math.min(MAX_BACKOFF.toSeconds(), 1L << Math.min(attempt, 6));
+        return Duration.ofSeconds(seconds).plusMillis(ThreadLocalRandom.current().nextLong(1000));
+    }
+
+    private static String hostOf(String url) {
+        try {
+            String host = URI.create(url).getHost();
+            return host == null ? "" : host.toLowerCase(Locale.ROOT);
+        } catch (IllegalArgumentException e) {
+            return "";
+        }
     }
 
     private HttpRequest.Builder request(String url, Map<String, String> headers) throws IOException {

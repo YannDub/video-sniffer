@@ -12,6 +12,7 @@ public record AppProperties(
         int parallelSegments,
         int maxConcurrentJobs,
         int retries,
+        int rateLimitRetries,
         Duration httpTimeout,
         String defaultUserAgent
 ) {
@@ -20,6 +21,7 @@ public record AppProperties(
         if (parallelSegments <= 0) parallelSegments = 8;
         if (maxConcurrentJobs <= 0) maxConcurrentJobs = 2;
         if (retries <= 0) retries = 4;
+        if (rateLimitRetries <= 0) rateLimitRetries = 10;
         if (httpTimeout == null) httpTimeout = Duration.ofSeconds(30);
         if (outputDir == null) outputDir = Path.of(System.getProperty("user.home"), "Downloads", "VideoSniffer");
     }

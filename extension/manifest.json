@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Video Sniffer",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Détecte les flux HLS (m3u8) et les fichiers vidéo (MP4, WebM…) de l'onglet courant et les envoie au backend local pour téléchargement.",
   "permissions": ["webRequest", "storage", "activeTab"],
   "host_permissions": ["<all_urls>"],

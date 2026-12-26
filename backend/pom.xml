@@ -13,7 +13,7 @@
 
     <groupId>com.videosniffer</groupId>
     <artifactId>video-sniffer-backend</artifactId>
-    <version>0.1.0</version>
+    <version>0.2.0</version>
     <name>video-sniffer-backend</name>
     <description>Backend local : analyse des playlists HLS et assemblage des segments avec ffmpeg</description>
 

@@ -44,7 +44,7 @@ java -jar backend/target/video-sniffer-backend-0.1.0.jar
 
 Le backend écoute sur `http://127.0.0.1:8765` (local uniquement). Les vidéos sont déposées dans `~/Downloads/VideoSniffer`.
 
-Réglages (`application.yml`) : `output-dir`, `ffmpeg-path`, `parallel-segments` (segments en parallèle, 8 par défaut), `max-concurrent-jobs`, `retries`, `http-timeout`.
+Réglages (`application.yml`) : `output-dir`, `ffmpeg-path`, `parallel-segments` (segments en parallèle, 8 par défaut), `max-concurrent-jobs`, `retries`, `rate-limit-retries` (pauses accordées sur HTTP 429, 10 par défaut), `http-timeout`.
 
 ## Packager et publier une version
 
@@ -114,5 +114,6 @@ L'extension les détecte (URL en `.mp4`/`.webm`/… ou type `video/*`, plus de 2
 
 - Flux live non supportés (VOD uniquement).
 - Les sous-titres segmentés peuvent être décalés si le serveur utilise `X-TIMESTAMP-MAP` avec un offset.
+- Sur HTTP 429, le backend respecte le `Retry-After` du serveur (sinon pauses de 2 s à 60 s), met en pause tous les segments vers ce serveur et divise par deux les requêtes simultanées, qui remontent ensuite progressivement. Si les 429 persistent, baisser `parallel-segments`.
 - Si un lien expire (erreur 403), recharger la page de la vidéo pour obtenir des URL fraîches.
 - Les lecteurs qui chargent la playlist via un `blob:` ou un service worker ne sont pas détectés : utiliser la saisie manuelle.
